@@ -1,0 +1,7 @@
+# Verified on Windows 11, Python 3.12.13, CPU only (2026-07-27).
+numpy==2.5.1
+pandas==3.0.5
+PyYAML==6.0.3
+torch==2.13.0
+scipy==1.18.0
+pytest==9.1.1

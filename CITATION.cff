@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "Please cite this repository if it is used in an academic report."
+title: "PN-SIURec: Preference-Neighborhood Preserving Uniformity for Graph Recommendation"
+version: 0.1.0
+date-released: 2026-07-27
+repository-code: "https://github.com/anfulin9-code/PN-SIURec"
+url: "https://github.com/anfulin9-code/PN-SIURec"
+abstract: >-
+  Reproducible controlled mechanism study of preference-neighborhood
+  preservation, dynamic false-neighbor separation, and item-side uniformity
+  in LightGCN-based recommendation.
+authors:
+  - family-names: An
+    given-names: Fulin
+license: MIT
