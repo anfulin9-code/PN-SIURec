@@ -8,7 +8,7 @@
 - pytest 9.1.1；
 - 默认使用 CPU。
 
-宽松兼容范围在 `requirements.txt` 中，实际验证版本在 `requirements-verified.txt` 中。CUDA 环境可以传入 `--device cuda`，但 GPU 内核和硬件差异可能影响最后几位小数；本仓库参考结果以 CPU 为准。
+宽松兼容范围在 `requirements.txt` 中，实际验证版本在 `requirements-verified.txt` 中。
 
 ## 2. 安装与测试
 
@@ -18,47 +18,43 @@ python -m pip install -r requirements-verified.txt
 pytest -q
 ```
 
-若使用虚拟环境，请先激活它，或把上面的 `python` 替换为虚拟环境中的解释器路径。
-
-## 3. 单次检查
+## 3. 单个组合
 
 ```bash
-python run_experiment.py --config configs/stress_high.yaml --method pn_siurec --seeds 2024
+python run_experiment.py --config configs/stress_high.yaml --method pn_siurec --data-seeds 3101 --train-seeds 2024
 ```
 
-每个设置产生两个文件：
-
-- `results/raw/<setting>_runs.csv`：逐方法、逐种子的原始指标；
-- `results/raw/<setting>_metadata.json`：配置绝对路径、完整参数、设备和软件版本。
-
-## 4. 完整预研
+## 4. 完整 V2 预研
 
 ```bash
 python scripts/run_all.py
 ```
 
-完整命令运行中等污染和高污染两组设置，每种方法使用 2024—2028 五个训练种子，共 40 次训练。随后：
+完整流程运行三档污染、五种方法、五个数据生成种子和每图三个训练种子，共 225 次训练。随后：
 
-1. `scripts/summarize_results.py` 生成扁平列名的 `results/summary.csv`；
-2. `scripts/verify_results.py` 检查运行完整性、数值范围与高污染下的预注册机制趋势；
-3. 任一检查失败时命令以非零状态退出。
+1. `summarize_results.py` 先按“设置—方法—数据种子”平均三个训练重复；
+2. 再跨五张独立图计算均值和样本标准差；
+3. 对预定义方法对进行图级配对 t 检验、95% CI 和 Holm 校正；
+4. `verify_results.py` 只验证225个组合完整、唯一、有限且位于 `[0,1]`，不检查结果方向。
 
-也可单独验证已有结果：
+## 5. 输出文件
 
-```bash
-python scripts/verify_results.py results/raw/medium_runs.csv results/raw/high_runs.csv
-```
+- `results/raw/<setting>_runs.csv`：逐运行结果；
+- `results/raw/<setting>_metadata.json`：配置、种子、设备和软件版本；
+- `results/summary_by_data_seed.csv`：75行图级统计单位；
+- `results/summary.csv`：15个“设置—方法”汇总；
+- `results/paired_statistics.csv`：配对差值、相对变化、95% CI、原始与Holm校正p值。
 
-## 5. 复现判定
+## 6. 统计解释
 
-在同一依赖版本和 CPU 环境中，相同种子应得到相同或仅有最后几位差异的结果。跨操作系统或 PyTorch 版本时，不建议用逐位相等判断；应同时满足：
+五张独立数据图是推断单位；同一图上的三个训练种子只用于降低优化随机性。这样避免把共享同一数据图的重复训练误当作独立样本。由于图级样本仍只有5，报告同时给出效应量、置信区间和五张图的方向一致性，并把统计结果限定为合成环境内部证据。
 
-- 40 个设置—方法—种子组合完整；
-- 所有指标为有限值并位于 `[0, 1]`；
-- 高污染下 PN-SIURec 的排序和邻域指标明显优于 SIURec-Lite；
-- NeighborSmooth 的排序可以较强，但 Coverage/TailExposure 低于完整 PN-SIURec；
-- 中等污染下收益明显收缩，不能解释为无条件改进。
+指标较多，因此同一“设置—处理—基线”内使用 Holm 方法校正八个指标。原始 p 值保留用于复核，正式文字结论优先参考 Holm 校正结果与95% CI。
 
-## 6. 结果解释边界
+## 7. 复现判定
 
-该实验用于检验“全局均匀性在伪邻域污染下是否会破坏局部偏好结构”。`pref_jsd` 比较推荐主题分布与仅由训练交互统计的观察偏好分布；验证/测试交互不会参与该统计。实验不是公开真实数据基准，也不能用于声称超过现有 SOTA。
+相同依赖和 CPU 环境应产生相同或仅有最后几位差异的结果。科学验证不以“PN必须胜出”为程序通过条件；若结果方向改变，完整性验证仍应通过，研究结论则必须随结果更新。
+
+## 8. 边界
+
+该实验是合成机制压力测试。Clean-PrefJSD使用生成器的潜在真实偏好，仅用于评估，不进入训练。结果不能替代公开真实数据和完整SIURec官方代码验证。

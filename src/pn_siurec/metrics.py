@@ -16,7 +16,8 @@ class Metrics:
     ndcg: float
     coverage: float
     tail_exposure: float
-    pref_jsd: float
+    pref_jsd_observed: float
+    pref_jsd_clean: float
     neighbor_retention: float
     false_neighbor_rate: float
 
@@ -49,8 +50,8 @@ def evaluate(
     mechanism_k = min(neighbor_k, user_embedding.shape[0] - 1)
     if mechanism_k <= 0:
         raise ValueError("At least two users are required for neighbourhood metrics")
-    user_embedding = F.normalize(user_embedding, dim=1)
-    item_embedding = F.normalize(item_embedding, dim=1)
+    # BPR is trained with dot products, so ranking uses the same score function.
+    # Cosine-normalised embeddings are used only for neighbourhood diagnostics.
     scores = user_embedding @ item_embedding.T
     for user, seen in enumerate(dataset.user_train_items):
         if seen:
@@ -83,15 +84,20 @@ def evaluate(
     tail_count = sum(int(item) in tail for row in ranking for item in row)
     exposure = tail_count / ranking.size
 
-    jsd_values = [
+    observed_jsd_values = [
         _jsd(topic_distributions[user], dataset.observed_user_preferences[user])
+        for user in range(len(topic_distributions))
+    ]
+    clean_jsd_values = [
+        _jsd(topic_distributions[user], dataset.clean_user_preferences[user])
         for user in range(len(topic_distributions))
     ]
 
     preference = torch.as_tensor(dataset.observed_user_preferences, dtype=torch.float32)
     preference = F.normalize(preference, dim=1)
     pref_similarity = (preference @ preference.T).numpy()
-    embedding_similarity = (user_embedding @ user_embedding.T).cpu().numpy()
+    normalised_users = F.normalize(user_embedding, dim=1)
+    embedding_similarity = (normalised_users @ normalised_users.T).cpu().numpy()
     np.fill_diagonal(embedding_similarity, -np.inf)
     nearest = np.argpartition(
         -embedding_similarity,
@@ -120,7 +126,8 @@ def evaluate(
         ndcg=float(np.mean(ndcgs)),
         coverage=len(recommended) / item_embedding.shape[0],
         tail_exposure=float(exposure),
-        pref_jsd=float(np.mean(jsd_values)),
+        pref_jsd_observed=float(np.mean(observed_jsd_values)),
+        pref_jsd_clean=float(np.mean(clean_jsd_values)),
         neighbor_retention=float(np.mean(retention_values)),
         false_neighbor_rate=float(np.mean(false_values)),
     )

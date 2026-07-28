@@ -4,6 +4,7 @@ n_users: 600
 n_items: 1200
 n_topics: 12
 train_per_user: 12
+train_count_jitter: 4
 val_per_user: 3
 test_per_user: 5
 noise_rate: 0.30

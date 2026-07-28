@@ -44,7 +44,7 @@ def neighbour_residual(
     user_embedding: torch.Tensor,
     neighbor_index: torch.Tensor,
     neighbor_weight: torch.Tensor,
-    beta: float,
+    beta: float | torch.Tensor,
 ) -> torch.Tensor:
     valid = neighbor_index >= 0
     safe_index = neighbor_index.clamp_min(0)
@@ -53,7 +53,13 @@ def neighbour_residual(
     weights = weights / weights.sum(dim=1, keepdim=True).clamp_min(1e-8)
     aggregate = (gathered * weights.unsqueeze(-1)).sum(dim=1)
     has_neighbor = valid.any(dim=1, keepdim=True)
-    return user_embedding + beta * aggregate * has_neighbor
+    if isinstance(beta, torch.Tensor):
+        beta_value = beta.to(device=user_embedding.device, dtype=user_embedding.dtype)
+        if beta_value.ndim == 1:
+            beta_value = beta_value[:, None]
+    else:
+        beta_value = user_embedding.new_tensor(float(beta))
+    return user_embedding + beta_value * aggregate * has_neighbor
 
 
 def bpr_loss(

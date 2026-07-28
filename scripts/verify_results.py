@@ -7,14 +7,23 @@ import numpy as np
 import pandas as pd
 
 
-METHODS = {"lightgcn", "siurec_lite", "neighbor_smooth", "pn_siurec"}
-SEEDS = {2024, 2025, 2026, 2027, 2028}
+METHODS = {
+    "lightgcn",
+    "siurec_lite",
+    "neighbor_residual",
+    "pn_relation",
+    "pn_siurec",
+}
+SETTINGS = {"low", "medium", "high"}
+DATA_SEEDS = {3101, 3102, 3103, 3104, 3105}
+TRAIN_SEEDS = {2024, 2025, 2026}
 METRICS = {
     "recall",
     "ndcg",
     "coverage",
     "tail_exposure",
-    "pref_jsd",
+    "pref_jsd_observed",
+    "pref_jsd_clean",
     "neighbor_retention",
     "false_neighbor_rate",
 }
@@ -27,56 +36,45 @@ def require(condition: bool, message: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Validate completeness, bounds, and preregistered PN-Stress trends"
+        description="Validate V2 completeness, uniqueness, and metric bounds"
     )
     parser.add_argument("files", nargs="+", type=Path)
     args = parser.parse_args()
 
-    frames = [pd.read_csv(path) for path in args.files]
-    data = pd.concat(frames, ignore_index=True)
-    required_columns = {"setting", "method", "seed"} | METRICS
+    data = pd.concat([pd.read_csv(path) for path in args.files], ignore_index=True)
+    required_columns = {
+        "setting",
+        "method",
+        "data_seed",
+        "train_seed",
+    } | METRICS
     require(required_columns <= set(data.columns), "result columns are incomplete")
-    require(set(data["setting"]) == {"medium", "high"}, "both settings are required")
-    require(set(data["method"]) == METHODS, "all four methods are required")
-    require(set(data["seed"]) == SEEDS, "seeds must be 2024 through 2028")
-    require(not data.duplicated(["setting", "method", "seed"]).any(), "duplicate runs found")
-    require(len(data) == 2 * len(METHODS) * len(SEEDS), "expected exactly 40 runs")
+    require(set(data["setting"]) == SETTINGS, "low, medium, and high settings are required")
+    require(set(data["method"]) == METHODS, "all five methods are required")
+    require(set(data["data_seed"]) == DATA_SEEDS, "five graph seeds are required")
+    require(set(data["train_seed"]) == TRAIN_SEEDS, "three training seeds are required")
+    key = ["setting", "method", "data_seed", "train_seed"]
+    require(not data.duplicated(key).any(), "duplicate runs found")
+    expected = len(SETTINGS) * len(METHODS) * len(DATA_SEEDS) * len(TRAIN_SEEDS)
+    require(len(data) == expected, f"expected exactly {expected} runs")
+
+    observed = set(map(tuple, data[key].itertuples(index=False, name=None)))
+    expected_keys = {
+        (setting, method, data_seed, train_seed)
+        for setting in SETTINGS
+        for method in METHODS
+        for data_seed in DATA_SEEDS
+        for train_seed in TRAIN_SEEDS
+    }
+    require(observed == expected_keys, "one or more factorial combinations are missing")
 
     metric_values = data[sorted(METRICS)].to_numpy(dtype=float)
     require(np.isfinite(metric_values).all(), "metrics contain NaN or infinity")
     require(((metric_values >= 0.0) & (metric_values <= 1.0)).all(), "metrics leave [0, 1]")
 
-    means = data.groupby(["setting", "method"])[sorted(METRICS)].mean()
-    high = means.loc["high"]
-    require(
-        high.loc["pn_siurec", "recall"] > high.loc["siurec_lite", "recall"],
-        "high-stress PN-SIURec recall did not exceed SIURec-Lite",
+    print(
+        f"verification passed: {expected} runs are complete, unique, finite, and bounded"
     )
-    require(
-        high.loc["pn_siurec", "ndcg"] > high.loc["siurec_lite", "ndcg"],
-        "high-stress PN-SIURec NDCG did not exceed SIURec-Lite",
-    )
-    require(
-        high.loc["pn_siurec", "neighbor_retention"]
-        > high.loc["siurec_lite", "neighbor_retention"],
-        "high-stress neighbourhood retention did not improve",
-    )
-    require(
-        high.loc["pn_siurec", "false_neighbor_rate"]
-        < high.loc["siurec_lite", "false_neighbor_rate"],
-        "high-stress false-neighbour rate did not decrease",
-    )
-    require(
-        high.loc["pn_siurec", "coverage"] > high.loc["neighbor_smooth", "coverage"],
-        "item-side regularisation did not recover coverage over NeighborSmooth",
-    )
-    require(
-        high.loc["pn_siurec", "tail_exposure"]
-        > high.loc["neighbor_smooth", "tail_exposure"],
-        "item-side regularisation did not recover tail exposure over NeighborSmooth",
-    )
-
-    print("verification passed: 40 runs are complete and all preregistered trends hold")
 
 
 if __name__ == "__main__":

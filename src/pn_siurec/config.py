@@ -15,6 +15,7 @@ class ExperimentConfig:
     n_items: int
     n_topics: int
     train_per_user: int
+    train_count_jitter: int
     val_per_user: int
     test_per_user: int
     noise_rate: float
@@ -61,6 +62,10 @@ class ExperimentConfig:
             raise ValueError(f"Configuration values must be positive: {invalid}")
         if self.n_layers < 0:
             raise ValueError("n_layers must be non-negative")
+        if self.train_count_jitter < 0:
+            raise ValueError("train_count_jitter must be non-negative")
+        if self.train_per_user - self.train_count_jitter < 2:
+            raise ValueError("minimum train interactions per user must be at least two")
         if self.n_topics > self.n_items:
             raise ValueError("n_topics cannot exceed n_items")
         if self.neighbor_k >= self.n_users:

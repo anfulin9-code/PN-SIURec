@@ -18,6 +18,8 @@ class StressDataset:
     item_topics: np.ndarray
     clean_user_preferences: np.ndarray
     observed_user_preferences: np.ndarray
+    interactions_per_user: np.ndarray
+    reliability_gate: np.ndarray
     item_degree: np.ndarray
     neighbor_index: np.ndarray
     neighbor_similarity: np.ndarray
@@ -115,7 +117,13 @@ def generate_stress_dataset(cfg: ExperimentConfig) -> StressDataset:
         preferred_weights = clean_preferences[user, preferred_topics]
         preferred_weights = preferred_weights / preferred_weights.sum()
 
-        for _ in range(cfg.train_per_user):
+        train_count = int(
+            rng.integers(
+                cfg.train_per_user - cfg.train_count_jitter,
+                cfg.train_per_user + cfg.train_count_jitter + 1,
+            )
+        )
+        for _ in range(train_count):
             draw = rng.random()
             if draw < cfg.noise_rate:
                 item = int(rng.integers(cfg.n_items))
@@ -143,6 +151,14 @@ def generate_stress_dataset(cfg: ExperimentConfig) -> StressDataset:
 
     observed_preferences = _normalise_rows(observed_counts + 0.35)
     interactions = observed_counts.sum(axis=1)
+    entropy = -np.sum(
+        observed_preferences * np.log(np.clip(observed_preferences, 1e-12, None)),
+        axis=1,
+    ) / np.log(cfg.n_topics)
+    concentration = 1.0 - entropy
+    raw_reliability = (interactions / (interactions + 8.0)) * (0.5 + 0.5 * concentration)
+    reliability_gate = raw_reliability / np.clip(raw_reliability.mean(), 1e-12, None)
+    reliability_gate = np.clip(reliability_gate, 0.5, 1.5).astype(np.float32)
     neighbors, neighbor_similarity = _reliable_neighbors(
         observed_preferences,
         interactions,
@@ -162,6 +178,8 @@ def generate_stress_dataset(cfg: ExperimentConfig) -> StressDataset:
         item_topics=item_topics.astype(np.int64),
         clean_user_preferences=clean_preferences,
         observed_user_preferences=observed_preferences,
+        interactions_per_user=interactions.astype(np.float32),
+        reliability_gate=reliability_gate,
         item_degree=item_degree,
         neighbor_index=neighbors,
         neighbor_similarity=neighbor_similarity,

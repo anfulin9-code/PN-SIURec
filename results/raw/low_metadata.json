@@ -1,0 +1,65 @@
+{
+  "config": {
+    "name": "low",
+    "seed_data": 3101,
+    "n_users": 600,
+    "n_items": 1200,
+    "n_topics": 12,
+    "train_per_user": 16,
+    "train_count_jitter": 4,
+    "val_per_user": 3,
+    "test_per_user": 5,
+    "noise_rate": 0.08,
+    "hub_rate": 0.05,
+    "single_interest_ratio": 0.68,
+    "embedding_dim": 32,
+    "n_layers": 2,
+    "epochs": 35,
+    "batch_size": 1024,
+    "learning_rate": 0.003,
+    "weight_decay": 1e-05,
+    "eval_every": 5,
+    "topk": 20,
+    "neighbor_k": 10,
+    "neighbor_threshold": 0.5,
+    "false_neighbor_threshold": 0.4,
+    "uniformity_weight": 0.02,
+    "pn_weight": 0.001,
+    "item_uniformity_weight": 0.03,
+    "residual_beta": 0.2,
+    "margin_pos": 0.72,
+    "margin_sep": 0.15,
+    "temperature": 0.2,
+    "pair_sample_size": 4096
+  },
+  "config_path": "configs/stress_low.yaml",
+  "methods": [
+    "lightgcn",
+    "siurec_lite",
+    "neighbor_residual",
+    "pn_relation",
+    "pn_siurec"
+  ],
+  "data_seeds": [
+    3101,
+    3102,
+    3103,
+    3104,
+    3105
+  ],
+  "train_seeds": [
+    2024,
+    2025,
+    2026
+  ],
+  "device": "cpu",
+  "environment": {
+    "python": "3.12.13",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "numpy": "2.5.1",
+    "pandas": "3.0.5",
+    "pyyaml": "6.0.3",
+    "scipy": "1.18.0",
+    "torch": "2.13.0+cpu"
+  }
+}

@@ -32,7 +32,13 @@ def train_one(
     seed: int,
     device: torch.device,
 ) -> RunResult:
-    if method not in {"lightgcn", "siurec_lite", "neighbor_smooth", "pn_siurec"}:
+    if method not in {
+        "lightgcn",
+        "siurec_lite",
+        "neighbor_residual",
+        "pn_relation",
+        "pn_siurec",
+    }:
         raise ValueError(f"Unsupported method: {method}")
 
     set_seed(seed)
@@ -54,7 +60,18 @@ def train_one(
     neighbor_index = torch.as_tensor(dataset.neighbor_index, dtype=torch.long, device=device)
     neighbor_weight = torch.as_tensor(dataset.neighbor_similarity, dtype=torch.float32, device=device)
     pref_similarity = preference_similarity_matrix(dataset.observed_user_preferences, device)
+    reliability_gate = torch.as_tensor(dataset.reliability_gate, dtype=torch.float32, device=device)
+    adaptive_beta = cfg.residual_beta * reliability_gate
     steps_per_epoch = max(1, len(dataset.train_pairs) // cfg.batch_size)
+
+    def apply_residual(values: torch.Tensor) -> torch.Tensor:
+        if method == "neighbor_residual":
+            beta: float | torch.Tensor = cfg.residual_beta
+        elif method in {"pn_relation", "pn_siurec"}:
+            beta = adaptive_beta
+        else:
+            return values
+        return neighbour_residual(values, neighbor_index, neighbor_weight, beta)
 
     best_score = -float("inf")
     best_state: dict[str, torch.Tensor] | None = None
@@ -72,15 +89,7 @@ def train_one(
             user_layers, item_layers = model.propagate()
             user_final = model.mean_layers(user_layers)
             item_final = model.mean_layers(item_layers)
-            if method in {"neighbor_smooth", "pn_siurec"}:
-                user_rank = neighbour_residual(
-                    user_final,
-                    neighbor_index,
-                    neighbor_weight,
-                    cfg.residual_beta,
-                )
-            else:
-                user_rank = user_final
+            user_rank = apply_residual(user_final)
 
             loss = bpr_loss(user_rank, item_final, users, positives, negatives)
 
@@ -91,18 +100,15 @@ def train_one(
                     uniformity.append(uniformity_loss(item_layer, cfg.pair_sample_size))
                 loss = loss + cfg.uniformity_weight * torch.stack(uniformity).mean()
 
-            if method == "neighbor_smooth":
-                loss = loss + cfg.pn_weight * protection_loss(
-                    user_final,
-                    neighbor_index,
-                    neighbor_weight,
-                    cfg.margin_pos,
-                )
-
-            if method == "pn_siurec":
+            if method in {"pn_relation", "pn_siurec"}:
                 relation_terms = []
                 item_terms = []
-                for user_layer, item_layer in zip(user_layers, item_layers):
+                layer_count = len(user_layers)
+                protect_schedule = torch.linspace(1.5, 0.5, layer_count, device=device)
+                separate_schedule = torch.linspace(0.5, 1.5, layer_count, device=device)
+                for layer_idx, (user_layer, item_layer) in enumerate(
+                    zip(user_layers, item_layers)
+                ):
                     protect = protection_loss(
                         user_layer,
                         neighbor_index,
@@ -117,13 +123,14 @@ def train_one(
                         cfg.margin_sep,
                         cfg.temperature,
                     )
-                    relation_terms.append(protect + separate)
+                    relation_terms.append(
+                        protect_schedule[layer_idx] * protect
+                        + separate_schedule[layer_idx] * separate
+                    )
                     item_terms.append(uniformity_loss(item_layer, cfg.pair_sample_size))
-                loss = (
-                    loss
-                    + cfg.pn_weight * torch.stack(relation_terms).mean()
-                    + cfg.item_uniformity_weight * torch.stack(item_terms).mean()
-                )
+                loss = loss + cfg.pn_weight * torch.stack(relation_terms).mean()
+                if method == "pn_siurec":
+                    loss = loss + cfg.item_uniformity_weight * torch.stack(item_terms).mean()
 
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
@@ -135,13 +142,7 @@ def train_one(
                 user_layers, item_layers = model.propagate()
                 user_final = model.mean_layers(user_layers)
                 item_final = model.mean_layers(item_layers)
-                if method in {"neighbor_smooth", "pn_siurec"}:
-                    user_final = neighbour_residual(
-                        user_final,
-                        neighbor_index,
-                        neighbor_weight,
-                        cfg.residual_beta,
-                    )
+                user_final = apply_residual(user_final)
                 metrics = evaluate(
                     user_final,
                     item_final,
@@ -166,13 +167,7 @@ def train_one(
         user_layers, item_layers = model.propagate()
         user_final = model.mean_layers(user_layers)
         item_final = model.mean_layers(item_layers)
-        if method in {"neighbor_smooth", "pn_siurec"}:
-            user_final = neighbour_residual(
-                user_final,
-                neighbor_index,
-                neighbor_weight,
-                cfg.residual_beta,
-            )
+        user_final = apply_residual(user_final)
         metrics = evaluate(
             user_final,
             item_final,

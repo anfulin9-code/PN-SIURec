@@ -8,5 +8,4 @@ dist/
 .idea/
 .vscode/
 checkpoints/
-results/raw/
 .DS_Store

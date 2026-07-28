@@ -23,6 +23,7 @@ def tiny_config() -> ExperimentConfig:
         n_items=80,
         n_topics=4,
         train_per_user=4,
+        train_count_jitter=1,
         val_per_user=2,
         test_per_user=2,
         embedding_dim=8,
@@ -39,9 +40,15 @@ def tiny_config() -> ExperimentConfig:
 def test_dataset_generation_and_split_isolation() -> None:
     cfg = tiny_config()
     dataset = generate_stress_dataset(cfg)
-    assert dataset.train_pairs.shape == (cfg.n_users * cfg.train_per_user, 2)
+    counts = np.bincount(dataset.train_pairs[:, 0], minlength=cfg.n_users)
+    assert counts.min() >= cfg.train_per_user - cfg.train_count_jitter
+    assert counts.max() <= cfg.train_per_user + cfg.train_count_jitter
+    assert np.unique(counts).size > 1
     assert len(dataset.test_items) == cfg.n_users
     assert dataset.neighbor_index.shape == (cfg.n_users, cfg.neighbor_k)
+    assert dataset.interactions_per_user.shape == (cfg.n_users,)
+    assert dataset.reliability_gate.shape == (cfg.n_users,)
+    assert np.ptp(dataset.reliability_gate) > 0
 
     for user in range(cfg.n_users):
         train = dataset.user_train_items[user]
@@ -84,7 +91,13 @@ def test_separation_skips_anchors_without_low_preference_candidates() -> None:
 
 @pytest.mark.parametrize(
     "method",
-    ["lightgcn", "siurec_lite", "neighbor_smooth", "pn_siurec"],
+    [
+        "lightgcn",
+        "siurec_lite",
+        "neighbor_residual",
+        "pn_relation",
+        "pn_siurec",
+    ],
 )
 def test_all_methods_complete_tiny_training(method: str) -> None:
     cfg = tiny_config()
